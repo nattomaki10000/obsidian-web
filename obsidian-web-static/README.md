@@ -7,7 +7,8 @@ Obsidian本体(`obsidian.asar`)を読み込ませ、PC上のフォルダをvault
 | ファイル | 役割 |
 |---|---|
 | `index.html` / `launcher.js` | ランチャー(本体の読み込み・フォルダ選択・起動) |
-| `sw.js` | Service Worker(展開済みアプリの配信、vault内の画像などの配信) |
+| `manifest.webmanifest` / `icons/` | PWAの設定とアイコン |
+| `sw.js` | Service Worker(オフライン起動用のキャッシュ、展開済みアプリの配信、vault内の画像などの配信) |
 | `app-shim.js` | Electron/Node API(`require`, `fs`, `path` …)のブラウザ代替 |
 | `mobile-shim.js` | モバイル版(APK/IPA)用: Capacitorプラグイン(Filesystem など)のブラウザ代替 |
 | `prepare.py` | (任意・フォルダ配置用)asar / モバイルzipを解凍し、ファイル一覧 `ow-files.json` を作る |
@@ -48,6 +49,14 @@ obsidian-web-static/
 初回アクセス時に自動で読み込み、そのブラウザのCache Storageに保存します。2回目以降は再取得しません。
 差し替えたら、ランチャーの「このサイトから読み込み直す」を押してください。
 (ブラウザの開発者ツールに、存在しない候補ファイルを探す `404` が少し出ますが、検出のための確認で、問題ありません。)
+
+## PWA(アプリとしてインストール)
+ランチャーを開き、次の方法でインストールできます。
+- Chrome / Edge: アドレスバーのインストールアイコン(またはメニューの「インストール」)
+- Android: メニューの「ホーム画面に追加」/「アプリをインストール」
+- iOS / iPadOS: 共有メニューの「ホーム画面に追加」
+
+本体を一度読み込めば、オフラインでも起動できます。iOSのホーム画面版はSafariと保存領域が別になることがあるため、インストール後にもう一度本体の読み込みとvaultの選択をしてください。
 
 ## 使い方
 1. このフォルダを配信する(HTTPSまたは `localhost` が必須。`file://` では動きません)

@@ -4,9 +4,32 @@
  */
 const APP_CACHE = 'ow-app';
 const SCOPE = new URL(self.registration.scope);
+// launcher and shims: kept for offline start (PWA). Bump the version when this list changes.
+const SHELL_CACHE = 'ow-shell-v1';
+const SHELL = ['./', 'index.html', 'launcher.js', 'app-shim.js', 'mobile-shim.js', 'manifest.webmanifest',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+const SHELL_URLS = new Set(SHELL.map(p => new URL(p, SCOPE).href));
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+self.addEventListener('install', e => e.waitUntil(
+  caches.open(SHELL_CACHE).then(c => c.addAll(SHELL.map(p => new Request(new URL(p, SCOPE), { cache: 'reload' })))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith('ow-shell-') && k !== SHELL_CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+
+// network first, so that a new deployment is picked up; the cache is used when offline
+async function serveShell(url) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const r = await fetch(url, { cache: 'no-cache' });
+    if (r.ok) { await cache.put(url, r.clone()); return r; }
+    return (await cache.match(url)) || r;
+  } catch (err) {
+    const hit = await cache.match(url);
+    if (hit) return hit;
+    throw err;
+  }
+}
 
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
@@ -14,14 +37,15 @@ self.addEventListener('fetch', e => {
   const rel = u.pathname.slice(SCOPE.pathname.length);
   if (rel.startsWith('app/')) e.respondWith(serveApp(u, rel));
   else if (rel.startsWith('__vault/')) e.respondWith(serveVault(e, rel.slice('__vault/'.length)));
+  else if (e.request.method === 'GET' && SHELL_URLS.has(u.origin + u.pathname)) e.respondWith(serveShell(u.origin + u.pathname));
 });
 
 async function serveApp(u, rel) {
   if (rel === 'app/shim.js') { // the shim is a normal static file of this site
-    return fetch(new URL('app-shim.js', SCOPE), { cache: 'no-cache' });
+    return serveShell(new URL('app-shim.js', SCOPE).href);
   }
   if (rel === 'app/mobile-shim.js') { // Capacitor emulation for the mobile (APK/IPA) build
-    return fetch(new URL('mobile-shim.js', SCOPE), { cache: 'no-cache' });
+    return serveShell(new URL('mobile-shim.js', SCOPE).href);
   }
   const cache = await caches.open(APP_CACHE);
   let r = await cache.match(u.origin + u.pathname);

@@ -541,6 +541,23 @@ def request_url(p):
 # --------------------------------------------------------------------------
 COOKIE = "ow_token"
 
+# PWA files, served without the token (they hold nothing secret)
+PWA_FILES = {"/sw.js", "/manifest.webmanifest"} | {"/icons/" + n for n in (
+    "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png")}
+PWA_HEAD = (
+    '<link rel="manifest" href="/manifest.webmanifest">\n'
+    '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">\n'
+    "<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});</script>\n"
+)
+# an installed app has no address bar, so the token can be typed in here
+LOGIN_PAGE = (
+    '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<title>obsidian-web</title>' + PWA_HEAD +
+    '<form action="/" style="font-family:system-ui;padding:24px">'
+    '<p>Open the URL printed by the server, or enter its token (the part after ?token=).</p>'
+    '<input type="password" name="token" required autocomplete="current-password"> <button>Open</button></form>'
+)
+
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -594,6 +611,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.deny(403, "Bad Host header")
         u = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(u.path)
+        if path in PWA_FILES:
+            return self.serve_file(os.path.join(WEB_DIR, *path[1:].split("/")))
         if path == "/" or path == "/index.html":
             return self.serve_index(u)
         if path.startswith("/m/") or path == "/m":
@@ -663,13 +682,13 @@ class Handler(BaseHTTPRequestHandler):
         keep = "?" + keep[1:] if keep else ""
         if "token" in q and secrets.compare_digest(q["token"][0], S.token):
             self.send_response(302)
-            self.send_header("Set-Cookie", "%s=%s; Path=/; HttpOnly; SameSite=Strict" % (COOKIE, S.token))
+            self.send_header("Set-Cookie", "%s=%s; Path=/; Max-Age=34560000; HttpOnly; SameSite=Strict" % (COOKIE, S.token))
             self.send_header("Location", "/" + keep)
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if not self.authed():
-            return self.deny(403, "Open the URL printed by the server (it contains ?token=...).")
+            return self.send_bytes(403, LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
         # phones get the mobile build (when a mobile zip is present), PCs keep the desktop build (asar)
         ui = (q.get("ui") or [""])[0]
         ua = self.headers.get("User-Agent") or ""
@@ -690,7 +709,7 @@ class Handler(BaseHTTPRequestHandler):
             html = f.read()
         boot = "<script>window.__OW=%s;</script>\n<script src=\"shim.js\"></script>\n" % json.dumps(
             {"vault": S.vroot, "version": S.version, "language": S.settings.get("language")})
-        html = html.replace("<head>", "<head>\n" + boot, 1)
+        html = html.replace("<head>", "<head>\n" + PWA_HEAD + boot, 1)
         self.send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8")
 
     def serve_mobile(self, u, path):
@@ -718,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
                 html = f.read()
             boot = "<script>window.__OWM=%s;</script>\n<script src=\"mobile-shim.js\"></script>\n" % json.dumps(
                 {"vault": S.vroot.lstrip("/"), "version": entry["version"], "terms": entry["terms"], "platform": platform})
-            html = html.replace("<head>", "<head>\n" + boot, 1)
+            html = html.replace("<head>", "<head>\n" + PWA_HEAD + boot, 1)
             return self.send_bytes(200, html.encode("utf-8"), "text/html; charset=utf-8")
         if rel == "mobile-shim.js":
             return self.serve_file(os.path.join(WEB_DIR, "mobile-shim.js"))

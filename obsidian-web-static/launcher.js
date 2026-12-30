@@ -294,6 +294,8 @@
     $('open').disabled = true;
     try {
       await navigator.serviceWorker.ready;
+      // ask the browser not to evict the cached app and the in-browser vault (best effort, do not wait)
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       let root;
       if (vaultRec.kind === 'opfs') root = await opfsRoot();
       else {
